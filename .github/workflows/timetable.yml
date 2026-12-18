@@ -1,0 +1,50 @@
+# Every Monday: build a fresh ferry timetable from the Dutch open data feed and publish it on
+# GitHub Pages, where the IJeye app picks it up. Also checks that the app's live codes still work.
+# A failed run means GitHub mails the repository owner.
+name: Timetable
+
+on:
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download the Dutch GTFS feed (about 200 MB)
+        run: curl -fsSL -A "IJeye timetable job (+https://minutendurenuren.nl/ijeye)" -o gtfs-nl.zip https://gtfs.ovapi.nl/nl/gtfs-nl.zip
+      - name: Extract the ferry timetable
+        run: mkdir site && python3 -I extract_ferry_timetable.py gtfs-nl.zip site/ferry-timetable.json
+      - name: Check it before publishing
+        run: python3 -I check_timetable.py site/ferry-timetable.json
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
+
+  live-codes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check line and pier codes against OVapi
+        run: python3 -I check_live_codes.py
